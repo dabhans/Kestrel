@@ -930,7 +930,7 @@ pub(crate) mod tests {
                 while let Some(s) = shapes.pop() {
                     match s {
                         egui::Shape::Vec(v) => shapes.extend(v.iter().rev()),
-                        egui::Shape::Rect(r) if r.rect.height() < 40.0 && r.rect.height() > 15.0 => {
+                        egui::Shape::Rect(r) if r.rect.height() < 40.0 && r.rect.height() > 10.0 => {
                             boxed = Some(((r.rect.top() * scale).round() + (r.rect.bottom() * scale).round()) / 2.0);
                         }
                         egui::Shape::Text(t) => {
