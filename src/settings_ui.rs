@@ -283,7 +283,7 @@ impl SettingsUi {
             grid_label(ui, "Font file");
             ui.vertical(|ui| {
                 ui.allocate_ui_with_layout(vec2(ui.available_width(), ui.spacing().interact_size.y), Layout::right_to_left(Align::Center), |ui| {
-                    if ui.add_enabled(!s.terminal_font_path.is_empty(), egui::Button::new("Clear")).clicked() {
+                    if ui.add_enabled(!s.terminal_font_path.is_empty(), crate::ui_kit::push("Clear")).clicked() {
                         s.terminal_font_path.clear();
                         c = true;
                         ch.font = true;
@@ -622,7 +622,7 @@ impl SettingsUi {
         if themes[idx].name != s.theme {
             ui.horizontal(|ui| {
                 hint(ui, "This theme is not active.");
-                if ui.small_button("Use it").clicked() {
+                if ui.add(crate::ui_kit::push("Use it").small()).clicked() {
                     s.theme = themes[idx].name.clone();
                     ch.settings = true;
                     ch.theme = true;
@@ -768,7 +768,7 @@ fn nav_item(ui: &mut egui::Ui, icon: &str, label: &str, selected: bool) -> egui:
     let p = ui.painter();
     p.rect_filled(rect, CornerRadius::same(crate::ui_kit::RADIUS), fill);
     let col = if selected { v.strong_text_color() } else { v.text_color() };
-    let y = rect.center().y;
+    let y = crate::ui_kit::middle(p, rect);
     p.text(Pos2::new(rect.left() + 12.0, y), Align2::LEFT_CENTER, icon, FontId::proportional(18.0), col);
     crate::ui_kit::paint_text(p, Pos2::new(rect.left() + 40.0, y), Align2::LEFT_CENTER, label, FontId::proportional(13.5), col);
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)

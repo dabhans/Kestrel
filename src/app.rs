@@ -173,10 +173,6 @@ fn proto_icon(p: Protocol) -> MaterialIcon {
     }
 }
 
-fn ic(i: MaterialIcon, text: &str) -> String {
-    format!("{}  {text}", i.codepoint)
-}
-
 fn truncate(s: &str, max: usize) -> String {
     if s.chars().count() > max {
         s.chars().take(max - 1).collect::<String>() + "\u{2026}"
@@ -944,10 +940,10 @@ impl App {
                     None => "Kestrel".to_string(),
                 };
                 let p = ui.painter();
-                p.text(egui::pos2(left.left() + 8.0, bar.center().y), Align2::CENTER_CENTER, ICON_TERMINAL.codepoint, FontId::new(16.0, ICON_TERMINAL.font_family()), t.ui.primary.c32());
+                ui_kit::paint_icon(p, egui::pos2(left.left() + 8.0, ui_kit::middle(p, bar)), ICON_TERMINAL, 16.0, t.ui.primary.c32());
                 let font = FontId::proportional(12.0);
                 let title = ui_kit::elide(p, &title, &font, left.width() - 26.0);
-                ui_kit::paint_text(p, egui::pos2(left.left() + 24.0, bar.center().y), Align2::LEFT_CENTER, title, font, t.ui.text.c32());
+                ui_kit::paint_text(p, egui::pos2(left.left() + 24.0, ui_kit::middle(p, bar)), Align2::LEFT_CENTER, title, font, t.ui.text.c32());
             });
     }
 
@@ -971,12 +967,12 @@ impl App {
         let has_term = tab.is_some_and(|t| t.term.is_some());
         let has_browser = tab.is_some_and(|t| t.browser.as_ref().is_some_and(|b| !b.is_unavailable()) && t.term.is_some());
         let item = |ui: &mut egui::Ui, text: &str, keys: &str, enabled: bool| -> bool {
-            let b = egui::Button::new(text).shortcut_text(keys).min_size(Vec2::new(200.0, 0.0));
+            let b = ui_kit::text_item(text).keys(keys).min_width(200.0);
             ui.add_enabled(enabled, b).clicked()
         };
         let check = |ui: &mut egui::Ui, text: &str, on: bool| -> bool {
-            let label = if on { format!("{}  {text}", ICON_CHECK.codepoint) } else { format!("{}  {text}", "\u{2003}") };
-            ui.add(egui::Button::new(label).min_size(Vec2::new(200.0, 0.0))).clicked()
+            let b = if on { ui_kit::menu_item(ICON_CHECK, text) } else { ui_kit::text_item(text).indent() };
+            ui.add(b.min_width(200.0)).clicked()
         };
         let bar_style = |s: &mut egui::Style| {
             egui::containers::menu::menu_style(s);
@@ -1412,10 +1408,10 @@ impl App {
                     }
                     resp.context_menu(|ui| {
                         ui_kit::menu_list(ui);
-                        if ui.button(ic(ICON_ADD_BOX, "New session...")).clicked() {
+                        if ui.add(ui_kit::menu_item(ICON_ADD_BOX, "New session...")).clicked() {
                             actions.push(Action::NewSession);
                         }
-                        if ui.button(ic(ICON_CREATE_NEW_FOLDER, "New folder...")).clicked() {
+                        if ui.add(ui_kit::menu_item(ICON_CREATE_NEW_FOLDER, "New folder...")).clicked() {
                             actions.push(Action::NewFolder(String::new()));
                         }
                     });
@@ -1491,8 +1487,8 @@ impl App {
                             Status::Disconnected(_) | Status::Failed(_) => (ICON_BLOCK, u.error.c32()),
                             Status::Exited => (ICON_REMOVE_CIRCLE, u.text_muted.c32()),
                         };
-                        p.text(egui::pos2(rect.left() + 12.0, rect.center().y), Align2::CENTER_CENTER, icon.codepoint, FontId::new(15.0, icon.font_family()), color);
-                        let y = ui_kit::text_top(&galley, rect.center().y, 12.0);
+                        ui_kit::paint_icon(p, egui::pos2(rect.left() + 12.0, ui_kit::middle(p, rect)), icon, 15.0, color);
+                        let y = ui_kit::text_top(&galley, ui_kit::middle(p, rect), 12.0);
                         let text_c = ui_kit::readable_on(fill, u.text.c32());
                         p.galley(egui::pos2(rect.left() + 23.0, y), galley, text_c);
                         let close_rect = Rect::from_center_size(egui::pos2(rect.right() - 12.0, rect.center().y), egui::vec2(16.0, 16.0));
@@ -1501,7 +1497,7 @@ impl App {
                         if active || resp.hovered() || cr.hovered() {
                             ui_kit::icon_highlight(p, &t, close_rect, &cr);
                             let xc = if cr.hovered() { u.text.c32() } else { u.text_muted.c32() };
-                            p.text(close_rect.center(), Align2::CENTER_CENTER, ICON_CLOSE.codepoint, FontId::new(13.0, ICON_CLOSE.font_family()), xc);
+                            ui_kit::paint_icon(p, egui::pos2(close_rect.center().x, ui_kit::middle(p, rect)), ICON_CLOSE, 13.0, xc);
                         }
                         if cr.clicked() || resp.middle_clicked() {
                             close = Some(tab.id);
@@ -1516,15 +1512,15 @@ impl App {
                         };
                         resp.on_hover_text(tip).context_menu(|ui| {
                             ui_kit::menu_list(ui);
-                            if ui.button(ic(ICON_REFRESH, "Reconnect")).clicked() {
+                            if ui.add(ui_kit::menu_item(ICON_REFRESH, "Reconnect")).clicked() {
                                 select = Some(i);
                                 actions.push(Action::Reconnect);
                             }
-                            if ui.button(ic(ICON_CONTENT_COPY, "Duplicate tab")).clicked() {
+                            if ui.add(ui_kit::menu_item(ICON_CONTENT_COPY, "Duplicate tab")).clicked() {
                                 duplicate = Some(tab.cfg.clone());
                             }
                             ui.separator();
-                            if ui.button(ic(ICON_CLOSE, "Close")).clicked() {
+                            if ui.add(ui_kit::menu_item(ICON_CLOSE, "Close")).clicked() {
                                 close = Some(tab.id);
                             }
                         });
@@ -1535,7 +1531,7 @@ impl App {
                     let pr = ui.interact(r, egui::Id::unique("tab_plus"), Sense::click()).on_hover_text("New local shell (Ctrl+Shift+T)");
                     ui_kit::icon_highlight(ui.painter(), &t, r, &pr);
                     let plus_c = if pr.hovered() { u.text.c32() } else { u.text_muted.c32() };
-                    ui.painter().text(r.center(), Align2::CENTER_CENTER, ICON_ADD.codepoint, FontId::new(16.0, ICON_ADD.font_family()), plus_c);
+                    ui_kit::paint_icon(ui.painter(), egui::pos2(r.center().x, ui_kit::middle(ui.painter(), r)), ICON_ADD, 16.0, plus_c);
                     if pr.clicked() {
                         actions.push(Action::LocalShell);
                     }
@@ -2177,7 +2173,7 @@ impl App {
                 if ui_kit::filled(ui, t, None, "New credential for this session").clicked() {
                     pick = Some(Pick::Own);
                 }
-                if ui.button(format!("Change \"{}\"", truncate(&sh.name, 24))).clicked() {
+                if ui.add(ui_kit::push(format!("Change \"{}\"", truncate(&sh.name, 24)))).clicked() {
                     pick = Some(Pick::Shared);
                 }
                 if ui_kit::text_button(ui, t, None, "Don't save").clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
@@ -2528,11 +2524,11 @@ impl Tree<'_> {
         let kids = open && self.has_children(path);
         ui_kit::tree_expander(p, egui::pos2(x + 8.0, rect.center().y), open, kids.then_some(rect.bottom()), self.theme);
         let fi = if open { ICON_FOLDER_OPEN } else { ICON_FOLDER };
-        p.text(egui::pos2(x + 25.0, rect.center().y), Align2::CENTER_CENTER, fi.codepoint, FontId::new(16.0, fi.font_family()), ui_kit::FOLDER_COLOR);
+        ui_kit::paint_icon(p, egui::pos2(x + 25.0, ui_kit::middle(p, rect)), fi, 16.0, ui_kit::FOLDER_COLOR);
         let name = path.rsplit('/').next().unwrap_or(path);
         let font = FontId::proportional(12.0);
         let name = ui_kit::elide(p, name, &font, rect.right() - 6.0 - (x + 38.0));
-        ui_kit::paint_text(p, egui::pos2(x + 38.0, rect.center().y), Align2::LEFT_CENTER, name, font, u.text.c32());
+        ui_kit::paint_text(p, egui::pos2(x + 38.0, ui_kit::middle(p, rect)), Align2::LEFT_CENTER, name, font, u.text.c32());
         if resp.clicked() || resp.double_clicked() {
             open = !open;
             ui.ctx().data_mut(|d| d.insert_persisted(open_id, open));
@@ -2542,17 +2538,17 @@ impl Tree<'_> {
         }
         resp.context_menu(|ui| {
             ui_kit::menu_list(ui);
-            if ui.button(ic(ICON_ADD_BOX, "New session here...")).clicked() {
+            if ui.add(ui_kit::menu_item(ICON_ADD_BOX, "New session here...")).clicked() {
                 actions.push(Action::NewSessionIn(path.to_string()));
             }
-            if ui.button(ic(ICON_CREATE_NEW_FOLDER, "New subfolder...")).clicked() {
+            if ui.add(ui_kit::menu_item(ICON_CREATE_NEW_FOLDER, "New subfolder...")).clicked() {
                 actions.push(Action::NewFolder(path.to_string()));
             }
             ui.separator();
-            if ui.button(ic(ICON_EDIT, "Rename...")).clicked() {
+            if ui.add(ui_kit::menu_item(ICON_EDIT, "Rename...")).clicked() {
                 actions.push(Action::RenameFolder(path.to_string()));
             }
-            if ui.button(RichText::new(ic(ICON_DELETE, "Delete folder...")).color(u.error.c32())).clicked() {
+            if ui.add(ui_kit::menu_item(ICON_DELETE, "Delete folder...").color(u.error.c32())).clicked() {
                 actions.push(Action::DeleteFolder(path.to_string()));
             }
         });
@@ -2581,13 +2577,13 @@ impl Tree<'_> {
         let p = ui.painter();
         ui_kit::tree_guides(p, rect, left, depth, more, last, mark.left(), ui_kit::tree_line_color(self.theme));
         let icon = proto_icon(s.protocol);
-        p.text(egui::pos2(x + 25.0, rect.center().y), Align2::CENTER_CENTER, icon.codepoint, FontId::new(15.0, icon.font_family()), u.primary.c32());
+        ui_kit::paint_icon(p, egui::pos2(x + 25.0, ui_kit::middle(p, rect)), icon, 15.0, u.primary.c32());
         // Text stops before the key column so it never runs under the icon.
         let key_w = if s.credential.is_some() { 22.0 } else { 0.0 };
         let right = rect.right() - 6.0 - key_w;
         let name_font = FontId::proportional(12.0);
         let name = ui_kit::elide(p, &s.display_name(), &name_font, right - (x + 38.0));
-        let name_rect = ui_kit::paint_text(p, egui::pos2(x + 38.0, rect.center().y), Align2::LEFT_CENTER, name, name_font, u.text.c32());
+        let name_rect = ui_kit::paint_text(p, egui::pos2(x + 38.0, ui_kit::middle(p, rect)), Align2::LEFT_CENTER, name, name_font, u.text.c32());
         // Protocol and address are shown in the details box when the session is
         // selected; filter results add the folder to tell sessions apart.
         let extra = if show_folder { s.folder.clone() } else { String::new() };
@@ -2595,11 +2591,11 @@ impl Tree<'_> {
         if !extra.is_empty() && right - extra_x > 24.0 {
             let small = FontId::proportional(11.5);
             let extra = ui_kit::elide(p, &extra, &small, right - extra_x);
-            ui_kit::paint_text(p, egui::pos2(extra_x, rect.center().y), Align2::LEFT_CENTER, extra, small, u.text_muted.c32());
+            ui_kit::paint_text(p, egui::pos2(extra_x, ui_kit::middle(p, rect)), Align2::LEFT_CENTER, extra, small, u.text_muted.c32());
         }
         if s.credential.is_some() {
             let kx = rect.right() - 6.0 - key_w / 2.0;
-            p.text(egui::pos2(kx, rect.center().y), Align2::CENTER_CENTER, ICON_KEY.codepoint, FontId::new(13.0, ICON_KEY.font_family()), u.text_muted.c32());
+            ui_kit::paint_icon(p, egui::pos2(kx, ui_kit::middle(p, rect)), ICON_KEY, 13.0, u.text_muted.c32());
         }
         if resp.drag_started() {
             resp.dnd_set_drag_payload(s.id);
@@ -2616,28 +2612,28 @@ impl Tree<'_> {
         }
         resp.context_menu(|ui| {
             ui_kit::menu_list(ui);
-            if ui.button(ic(ICON_PLAY_ARROW, "Connect")).clicked() {
+            if ui.add(ui_kit::menu_item(ICON_PLAY_ARROW, "Connect")).clicked() {
                 actions.push(Action::Connect(s.id));
             }
-            if ui.button(ic(ICON_EDIT, "Edit...")).clicked() {
+            if ui.add(ui_kit::menu_item(ICON_EDIT, "Edit...")).clicked() {
                 actions.push(Action::Edit(s.id));
             }
-            if ui.button(ic(ICON_CONTENT_COPY, "Duplicate...")).clicked() {
+            if ui.add(ui_kit::menu_item(ICON_CONTENT_COPY, "Duplicate...")).clicked() {
                 actions.push(Action::Duplicate(s.id));
             }
-            ui.menu_button(ic(ICON_DRIVE_FILE_MOVE, "Move to"), |ui| {
+            ui_kit::submenu(ui, ICON_DRIVE_FILE_MOVE, "Move to", |ui| {
                 ui_kit::menu_list(ui);
-                if ui.button("(Top level)").clicked() {
+                if ui.add(ui_kit::text_item("(Top level)")).clicked() {
                     actions.push(Action::Move(s.id, String::new()));
                 }
                 for f in self.folders {
-                    if ui.button(f.as_str()).clicked() {
+                    if ui.add(ui_kit::text_item(f.as_str())).clicked() {
                         actions.push(Action::Move(s.id, f.clone()));
                     }
                 }
             });
             ui.separator();
-            if ui.button(RichText::new(ic(ICON_DELETE, "Delete")).color(u.error.c32())).clicked() {
+            if ui.add(ui_kit::menu_item(ICON_DELETE, "Delete").color(u.error.c32())).clicked() {
                 actions.push(Action::Delete(s.id));
             }
         });

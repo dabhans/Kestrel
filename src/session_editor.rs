@@ -93,7 +93,7 @@ impl SessionEditor {
                     painter.vline(r.left(), r.y_range(), egui::Stroke::new(1.0, theme.ui.outline.c32()));
                 }
                 let color = if sel { theme.ui.text.c32() } else { theme.ui.text_muted.c32() };
-                ui_kit::paint_text(painter, r.center(), egui::Align2::CENTER_CENTER, p.label(), if sel { semibold(13.0) } else { egui::FontId::proportional(13.0) }, color);
+                ui_kit::paint_text(painter, egui::pos2(r.center().x, ui_kit::middle(painter, r)), egui::Align2::CENTER_CENTER, p.label(), if sel { semibold(13.0) } else { egui::FontId::proportional(13.0) }, color);
                 if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() && !sel {
                     let old_default = self.cfg.protocol.default_port();
                     self.cfg.protocol = p;
@@ -118,10 +118,9 @@ impl SessionEditor {
                 ui.horizontal(|ui| {
                     ui.add(crate::ui_kit::line_edit(&mut c.folder).hint_text("None").desired_width(ui.available_width() - if folders.is_empty() { 0.0 } else { 52.0 }));
                     if !folders.is_empty() {
-                        egui::ComboBox::from_id_salt("folder_pick").selected_text("").width(30.0).show_ui(ui, |ui| {
-                            crate::ui_kit::mark_hovered(ui.style_mut());
+                        ui_kit::combo(ui, "folder_pick", "", Some(30.0), |ui| {
                             for f in folders {
-                                ui.selectable_value(&mut c.folder, f.clone(), f);
+                                ui_kit::choice(ui, &mut c.folder, f.clone(), f);
                             }
                         });
                     }
@@ -165,16 +164,15 @@ impl SessionEditor {
                                     if vault.state == VaultState::Locked { "Saved in vault (locked)".into() } else { "Missing credential".into() }
                                 }),
                             };
-                            egui::ComboBox::from_id_salt("cred_pick").selected_text(selected).width(ui.available_width()).show_ui(ui, |ui| {
-                                crate::ui_kit::mark_hovered(ui.style_mut());
-                                ui.selectable_value(cred, CredChoice::Ask, "None, ask when connecting");
-                                ui.selectable_value(cred, CredChoice::New, "New password in vault");
+                            ui_kit::combo(ui, "cred_pick", &selected, Some(ui.available_width()), |ui| {
+                                ui_kit::choice(ui, cred, CredChoice::Ask, "None, ask when connecting");
+                                ui_kit::choice(ui, cred, CredChoice::New, "New password in vault");
                                 if !vault.creds.is_empty() {
                                     ui.separator();
                                 }
                                 for (id, name, user) in &vault.creds {
                                     let text = if user.is_empty() { name.clone() } else { format!("{name}  ({user})") };
-                                    ui.selectable_value(cred, CredChoice::Existing(*id), text);
+                                    ui_kit::choice(ui, cred, CredChoice::Existing(*id), text);
                                 }
                             });
                             match *cred {
@@ -216,7 +214,7 @@ impl SessionEditor {
                     Protocol::Ssh | Protocol::Sftp => {
                         lbl(ui, "Private key");
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.button("Browse").clicked() {
+                            if ui.add(ui_kit::push("Browse")).clicked() {
                                 let mut d = rfd::FileDialog::new();
                                 if let Some(h) = dirs::home_dir() {
                                     d = d.set_directory(h.join(".ssh"));
@@ -276,19 +274,16 @@ impl SessionEditor {
                 if c.protocol == Protocol::Serial {
                     ui.label("Port");
                     ui.horizontal(|ui| {
-                        egui::ComboBox::from_id_salt("serial_port")
-                            .selected_text(if c.serial_port.is_empty() { "Select" } else { &c.serial_port })
-                            .width(ui.available_width() - 92.0)
-                            .show_ui(ui, |ui| {
-                                crate::ui_kit::mark_hovered(ui.style_mut());
+                        let port = if c.serial_port.is_empty() { "Select".to_string() } else { c.serial_port.clone() };
+                        ui_kit::combo(ui, "serial_port", &port, Some(ui.available_width() - 92.0), |ui| {
                                 if self.ports.is_empty() {
                                     ui.label("No ports found");
                                 }
                                 for p in &self.ports {
-                                    ui.selectable_value(&mut c.serial_port, p.clone(), p);
+                                    ui_kit::choice(ui, &mut c.serial_port, p.clone(), p);
                                 }
                             });
-                        if ui.button("Rescan").clicked() {
+                        if ui.add(ui_kit::push("Rescan")).clicked() {
                             self.ports = crate::backend::serial::list_ports();
                         }
                     });
@@ -297,17 +292,16 @@ impl SessionEditor {
                     ui.add(crate::ui_kit::line_edit(&mut c.serial_port).hint_text("or type a device path").desired_width(f32::INFINITY));
                     ui.end_row();
                     lbl(ui, "Baud rate");
-                    egui::ComboBox::from_id_salt("baud").selected_text(c.baud_rate.to_string()).show_ui(ui, |ui| {
-                        crate::ui_kit::mark_hovered(ui.style_mut());
+                    ui_kit::combo(ui, "baud", &c.baud_rate.to_string(), None, |ui| {
                         for b in [300u32, 1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600, 1000000, 1500000] {
-                            ui.selectable_value(&mut c.baud_rate, b, b.to_string());
+                            ui_kit::choice(ui, &mut c.baud_rate, b, b.to_string());
                         }
                     });
                     ui.end_row();
                     lbl(ui, "Data bits");
                     ui.horizontal(|ui| {
                         for b in [5u8, 6, 7, 8] {
-                            ui.selectable_value(&mut c.data_bits, b, b.to_string());
+                            ui_kit::choice(ui, &mut c.data_bits, b, b.to_string());
                         }
                     });
                     ui.end_row();
@@ -407,4 +401,23 @@ impl SessionEditor {
 /// even when the field cell is taller (hints, checkboxes).
 fn lbl(ui: &mut egui::Ui, text: &str) {
     ui_kit::field_label(ui, text);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_lists_in_the_editor_can_be_used() {
+        let theme = crate::theme::builtin_themes()[0].clone();
+        let id = Uuid::new_v4();
+        let vault = VaultView { state: VaultState::Unlocked, creds: vec![(id, "switches".into(), "admin".into())] };
+        let mut e = SessionEditor::new(SessionConfig::blank(), true);
+        crate::ui_kit::tests::click_on(&["None, ask when connecting", "switches  (admin)", "Serial", "115200", "57600", "7"], &mut |ui| {
+            e.show(ui.ctx(), &theme, &[], &vault);
+        });
+        assert!(e.cred == CredChoice::Existing(id));
+        assert!(e.cfg.protocol == Protocol::Serial);
+        assert_eq!((e.cfg.baud_rate, e.cfg.data_bits), (57600, 7));
+    }
 }

@@ -84,9 +84,17 @@ pub enum Kind {
     Danger,
 }
 
+/// The middle of `rect` as it appears on the screen. Its edges are rounded to whole pixels when it is
+/// drawn; text centered on the exact middle would be rounded on its own and end up a pixel off.
+pub fn middle(p: &egui::Painter, rect: Rect) -> f32 {
+    use egui::emath::GuiRounding as _;
+    rect.round_to_pixels(p.pixels_per_point()).center().y
+}
+
 /// Top edge for a one-line galley so its capital letters are centered on
-/// `center_y`. Centering the whole line box puts Segoe UI text too low, because
+/// `center_y`, on whole pixels. Centering the whole line box puts Segoe UI text too low, because
 /// the box has more room below the baseline than above the cap height.
+/// For text in a box, `center_y` is its [`middle`].
 pub fn text_top(galley: &egui::Galley, center_y: f32, size: f32) -> f32 {
     let baseline = galley
         .rows
@@ -94,7 +102,22 @@ pub fn text_top(galley: &egui::Galley, center_y: f32, size: f32) -> f32 {
         .and_then(|r| r.row.glyphs.first().map(|g| r.pos.y + g.pos.y))
         .unwrap_or(galley.size().y * 0.78);
     let cap_height = size * 0.70;
-    center_y - baseline + cap_height / 2.0
+    let px = galley.pixels_per_point;
+    ((center_y + cap_height / 2.0) * px).round() / px - (baseline * px).round() / px
+}
+
+/// Paint an icon around `center`. Centering its line of text puts it too low.
+/// For an icon in a box, `center.y` is its [`middle`].
+pub fn paint_icon(p: &egui::Painter, center: egui::Pos2, icon: MaterialIcon, size: f32, color: Color32) {
+    let g = p.layout_no_wrap(icon.codepoint.to_string(), FontId::new(size, icon.font_family()), color);
+    p.galley(egui::pos2(center.x - g.size().x / 2.0, icon_top(&g, center.y)), g, color);
+}
+
+/// Top edge for an icon so that what can be seen of it is centered on `center_y`.
+fn icon_top(icon: &egui::Galley, center_y: f32) -> f32 {
+    let seen = if icon.mesh_bounds.is_positive() { icon.mesh_bounds } else { icon.rect };
+    let px = icon.pixels_per_point;
+    ((center_y - seen.height() / 2.0) * px).round() / px - seen.top()
 }
 
 /// Paint one line of text like `Painter::text`, but vertically centered on the
@@ -170,7 +193,7 @@ pub fn segmented<T: PartialEq + Clone>(ui: &mut Ui, value: &mut T, options: &[(T
             p.vline(r.left(), r.y_range(), Stroke::new(1.0, border));
         }
         let color = if sel { v.strong_text_color() } else { v.text_color() };
-        paint_text(p, r.center(), Align2::CENTER_CENTER, *label, font.clone(), color);
+        paint_text(p, egui::pos2(r.center().x, middle(p, rect)), Align2::CENTER_CENTER, *label, font.clone(), color);
         if resp.clicked() && !sel {
             *value = opt.clone();
             changed = true;
@@ -206,8 +229,9 @@ fn paint_icon_and_text(p: &egui::Painter, rect: Rect, icon: MaterialIcon, icon_s
     let seen = |g: &egui::Galley| if g.mesh_bounds.is_positive() { g.mesh_bounds.x_range() } else { g.rect.x_range() };
     let (i, t) = (seen(&icon), seen(&text));
     let left = rect.center().x - (i.span() + GAP + t.span()) / 2.0;
-    let top = text_top(&text, rect.center().y, text_size);
-    p.galley(egui::pos2(left - i.min, rect.center().y - icon.size().y / 2.0), icon, color);
+    let y = middle(p, rect);
+    let top = text_top(&text, y, text_size);
+    p.galley(egui::pos2(left - i.min, icon_top(&icon, y)), icon, color);
     p.galley(egui::pos2(left + i.span() + GAP - t.min, top), text, color);
 }
 
@@ -234,7 +258,7 @@ pub fn button(ui: &mut Ui, t: &Theme, kind: Kind, icon: Option<MaterialIcon>, te
             paint_icon_and_text(p, rect, i, 14.0, galley, 12.0, fg);
         } else {
             let x = rect.center().x - galley.size().x / 2.0;
-            p.galley(egui::pos2(x, text_top(&galley, rect.center().y, 12.0)), galley, fg);
+            p.galley(egui::pos2(x, text_top(&galley, middle(p, rect), 12.0)), galley, fg);
         }
     }
     resp
@@ -271,18 +295,118 @@ pub fn banner(ui: &mut Ui, t: &Theme, id: impl std::hash::Hash + std::fmt::Debug
         });
 }
 
-/// Push button with an icon before its text, for use with `ui.add`. Looks like a
-/// normal button, but centers icon and text separately: as one string, the icon
-/// sits higher than the letters.
+/// Push button with an icon before its text, for use with `ui.add`; [`push`] makes one without
+/// icon. Looks like a normal button, but centers icon and text separately and on whole pixels.
 pub struct IconButton {
-    icon: MaterialIcon,
+    icon: Option<MaterialIcon>,
     text: String,
     color: Option<Color32>,
+    selected: Option<(Color32, Stroke)>,
+    small: bool,
+    /// An item in a menu or list: as wide as the menu, with its text on the left.
+    item: bool,
+    /// Keep the room of an icon also without one, to line up with the items that have one.
+    indent: bool,
+    keys: String,
+    min_width: f32,
+}
+
+/// A push button with only text, for use with `ui.add`.
+pub fn push(text: impl Into<String>) -> IconButton {
+    IconButton { icon: None, text: text.into(), color: None, selected: None, small: false, item: false, indent: false, keys: String::new(), min_width: 0.0 }
+}
+
+/// An item with only text in a menu or list, for use with `ui.add`.
+pub fn text_item(text: impl Into<String>) -> IconButton {
+    IconButton { item: true, ..push(text) }
+}
+
+/// An item with an icon in a menu, for use with `ui.add`.
+pub fn menu_item(icon: MaterialIcon, text: impl Into<String>) -> IconButton {
+    IconButton { icon: Some(icon), ..text_item(text) }
+}
+
+/// A menu item that opens another menu.
+pub fn submenu(ui: &mut Ui, icon: MaterialIcon, text: &str, add: impl FnOnce(&mut Ui)) {
+    use egui::containers::menu::{MenuState, SubMenu, SubMenuButton};
+    let id = SubMenu::id_from_widget_id(ui.next_auto_id());
+    let mut item = menu_item(icon, text);
+    // Room for the arrow.
+    item.min_width = ui.painter().layout_no_wrap(text.to_string(), egui::TextStyle::Button.resolve(ui.style()), Color32::PLACEHOLDER).size().x + 70.0;
+    if MenuState::from_ui(ui, |state, _| state.open_item == Some(id)) {
+        let open = ui.visuals().widgets.open;
+        item = item.selected(open.weak_bg_fill, open.bg_stroke);
+    }
+    let r = ui.add(item);
+    let y = middle(ui.painter(), r.rect);
+    let arrow = Rect::from_center_size(egui::pos2(r.rect.right() - 12.0, y), Vec2::splat(ui.spacing().icon_width));
+    ui.painter().add(SubMenuButton::arrow_shape(arrow, ui.style().interact(&r).text_color()));
+    SubMenu::new().show(ui, &r, add);
+}
+
+/// Like `selectable_value`: an item that sets `value` when clicked.
+pub fn choice<T: PartialEq>(ui: &mut Ui, value: &mut T, this: T, text: impl Into<String>) {
+    let mut item = text_item(text);
+    if *value == this {
+        let s = ui.visuals().selection;
+        item = item.selected(s.bg_fill, Stroke::NONE).color(s.stroke.color);
+    }
+    if ui.add(item).clicked() {
+        *value = this;
+    }
+}
+
+/// A drop-down list that shows `text` while it is closed.
+pub fn combo(ui: &mut Ui, id: &str, text: &str, width: Option<f32>, add: impl FnOnce(&mut Ui)) {
+    // Its own text is only there for the size and for screen readers; it is not centered well.
+    let mut c = egui::ComboBox::from_id_salt(id).selected_text(RichText::new(text).color(Color32::TRANSPARENT));
+    if let Some(w) = width {
+        c = c.width(w);
+    }
+    let r = c
+        .show_ui(ui, |ui| {
+            mark_hovered(ui.style_mut());
+            add(ui);
+        })
+        .response;
+    let pad = ui.spacing().button_padding.x;
+    let p = ui.painter().with_clip_rect(ui.clip_rect().intersect(r.rect.with_max_x(r.rect.right() - pad - ui.spacing().icon_width)));
+    let color = ui.style().interact(&r).text_color();
+    paint_text(&p, egui::pos2(r.rect.left() + pad, middle(&p, r.rect)), Align2::LEFT_CENTER, text, egui::TextStyle::Button.resolve(ui.style()), color);
 }
 
 impl IconButton {
     pub fn new(icon: MaterialIcon, text: impl Into<String>) -> Self {
-        Self { icon, text: text.into(), color: None }
+        Self { icon: Some(icon), ..push(text) }
+    }
+
+    /// Show it as the chosen one of several, with this fill and border.
+    pub fn selected(mut self, fill: Color32, border: Stroke) -> Self {
+        self.selected = Some((fill, border));
+        self
+    }
+
+    /// Keep the room of an icon, to line up with items that have one.
+    pub fn indent(mut self) -> Self {
+        self.indent = true;
+        self
+    }
+
+    /// The keyboard shortcut of a menu item, shown on the right.
+    pub fn keys(mut self, keys: &str) -> Self {
+        self.keys = keys.into();
+        self
+    }
+
+    pub fn min_width(mut self, width: f32) -> Self {
+        self.min_width = width;
+        self
+    }
+
+    /// As high as a line of text.
+    pub fn small(mut self) -> Self {
+        self.small = true;
+        self
     }
 
     pub fn color(mut self, color: Color32) -> Self {
@@ -295,18 +419,43 @@ impl egui::Widget for IconButton {
     fn ui(self, ui: &mut Ui) -> Response {
         let font = egui::TextStyle::Button.resolve(ui.style());
         let (size, pad) = (font.size, ui.spacing().button_padding);
+        let keys = (!self.keys.is_empty()).then(|| ui.painter().layout_no_wrap(self.keys.clone(), font.clone(), ui.visuals().weak_text_color()));
+        let keys_w = keys.as_ref().map_or(0.0, |k| k.size().x + 24.0);
         let galley = ui.painter().layout_no_wrap(self.text.clone(), font, Color32::PLACEHOLDER);
         let icon_size = (size * 1.15).round();
-        let icon_w = icon_size + 6.0;
-        let want = Vec2::new((icon_w + galley.size().x + pad.x * 2.0).ceil(), (galley.size().y + pad.y * 2.0).max(ui.spacing().interact_size.y));
-        let (rect, resp) = ui.allocate_exact_size(want, Sense::click());
+        let icon_w = if self.icon.is_some() || self.indent { icon_size + 6.0 } else { 0.0 };
+        let h = if self.small { galley.size().y } else { (galley.size().y + pad.y * 2.0).max(ui.spacing().interact_size.y) };
+        let want = Vec2::new((icon_w + galley.size().x + keys_w + pad.x * 2.0).ceil().max(self.min_width), h);
+        let (rect, resp) = if self.item { ui.allocate_at_least(want, Sense::click()) } else { ui.allocate_exact_size(want, Sense::click()) };
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), &self.text));
         if ui.is_rect_visible(rect) {
             let v = *ui.style().interact(&resp);
             let fg = self.color.unwrap_or(v.text_color());
             let p = ui.painter();
-            p.rect(rect, v.corner_radius, v.weak_bg_fill, v.bg_stroke, egui::StrokeKind::Inside);
-            paint_icon_and_text(p, rect, self.icon, icon_size, galley, size, fg);
+            let look = (v.weak_bg_fill, v.bg_stroke);
+            let (fill, border) = match self.selected {
+                Some(s) => s,
+                None if self.item && !resp.hovered() && !resp.has_focus() => (Color32::TRANSPARENT, Stroke::NONE),
+                None => look,
+            };
+            p.rect(rect, v.corner_radius, fill, border, egui::StrokeKind::Inside);
+            if self.item {
+                let (y, left) = (middle(p, rect), rect.left() + pad.x);
+                if let Some(icon) = self.icon {
+                    paint_icon(p, egui::pos2(left + icon_size / 2.0, y), icon, icon_size, fg);
+                }
+                let top = text_top(&galley, y, size);
+                p.galley(egui::pos2(left + icon_w, top), galley, fg);
+                if let Some(keys) = keys {
+                    let weak = ui.visuals().weak_text_color();
+                    p.galley(egui::pos2(rect.right() - pad.x - keys.size().x, text_top(&keys, y, size)), keys, weak);
+                }
+            } else if let Some(icon) = self.icon {
+                paint_icon_and_text(p, rect, icon, icon_size, galley, size, fg);
+            } else {
+                let x = rect.center().x - galley.size().x / 2.0;
+                p.galley(egui::pos2(x, text_top(&galley, middle(p, rect), size)), galley, fg);
+            }
         }
         resp
     }
@@ -364,7 +513,7 @@ fn check_like(ui: &mut Ui, text: String, on: bool, round: bool) -> Response {
             }
         }
         if let Some(g) = galley {
-            p.galley(egui::pos2(b.right() + 6.0, text_top(&g, rect.center().y, 12.0)), g, v.text_color());
+            p.galley(egui::pos2(b.right() + 6.0, text_top(&g, middle(p, b), 12.0)), g, v.text_color());
         }
     }
     resp
@@ -387,7 +536,7 @@ pub fn icon_button_sized(ui: &mut Ui, t: &Theme, icon: MaterialIcon, tip: &str, 
     if ui.is_rect_visible(rect) {
         icon_highlight(ui.painter(), t, rect, &resp);
         let color = if selected { t.ui.primary.c32() } else { t.ui.text.c32() };
-        ui.painter().text(rect.center(), Align2::CENTER_CENTER, icon.codepoint, FontId::new(size * 0.55, icon.font_family()), color);
+        paint_icon(ui.painter(), egui::pos2(rect.center().x, middle(ui.painter(), rect)), icon, size * 0.55, color);
     }
     if tip.is_empty() { resp } else { resp.on_hover_text(tip) }
 }
@@ -560,7 +709,7 @@ pub fn window_header(ui: &mut Ui, title: &str) -> bool {
                 ui.painter().rect_filled(rect, 0.0, hover.weak_bg_fill);
             }
             let i = egui_material_icons::icons::ICON_CLOSE;
-            ui.painter().text(rect.center(), Align2::CENTER_CENTER, i.codepoint, FontId::new(16.0, i.font_family()), fg);
+            paint_icon(ui.painter(), egui::pos2(rect.center().x, middle(ui.painter(), rect)), i, 16.0, fg);
             close = resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked();
         });
     });
@@ -578,7 +727,7 @@ pub fn tool_button(ui: &mut Ui, t: &Theme, icon: MaterialIcon, icon_color: Color
             icon_highlight(ui.painter(), t, rect, &resp);
         }
         let color = if enabled { icon_color } else { t.ui.text_muted.c32().gamma_multiply(0.45) };
-        ui.painter().text(rect.center(), Align2::CENTER_CENTER, icon.codepoint, FontId::new(17.0, icon.font_family()), color);
+        paint_icon(ui.painter(), egui::pos2(rect.center().x, middle(ui.painter(), rect)), icon, 17.0, color);
     }
     if tip.is_empty() { resp } else { resp.on_hover_text(tip) }
 }
@@ -726,7 +875,7 @@ pub fn menu_list(ui: &mut Ui) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use egui::{pos2, vec2, Event, PointerButton, RawInput};
 
@@ -740,6 +889,107 @@ mod tests {
             let gray = |c: Color32| (c.r() as i32 + c.g() as i32 + c.b() as i32) / 3;
             let (menu, item) = (gray(s.visuals.window_fill), gray(s.visuals.widgets.hovered.weak_bg_fill));
             assert!((menu - item).abs() >= 18, "{}: {menu} and {item}", theme.name);
+        }
+    }
+
+    /// With the fonts and the theme of the program.
+    fn context() -> egui::Context {
+        let ctx = egui::Context::default();
+        let mut fd = egui::FontDefinitions::default();
+        let fi = egui_material_icons::font_insert();
+        fd.font_data.insert(fi.name.clone(), std::sync::Arc::new(fi.data));
+        for f in fi.families {
+            fd.families.entry(f.family).or_default().push(fi.name.clone());
+        }
+        install_ui_fonts(&mut fd);
+        ctx.set_fonts(fd);
+        crate::theme::builtin_themes()[0].apply(&ctx, 1.0);
+        ctx
+    }
+
+    /// How far the capitals and an icon are below the middle of the box around them, in pixels, for
+    /// every place on the screen that rounds differently: lowest and highest.
+    fn off_center(scale: f32, add: &dyn Fn(&mut Ui)) -> ((f32, f32), (f32, f32)) {
+        let ctx = context();
+        let (mut text, mut icon) = ((f32::MAX, f32::MIN), (f32::MAX, f32::MIN));
+        // The first frames only load the fonts.
+        for step in 0..42 {
+            let mut input = RawInput { screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(800.0, 600.0))), ..Default::default() };
+            input.viewports.get_mut(&egui::ViewportId::ROOT).unwrap().native_pixels_per_point = Some(scale);
+            let mut out = ctx.run_ui(input, |ui| {
+                ui.add_space(20.0 + (step % 32) as f32 / 8.0);
+                add(ui);
+            });
+            out.textures_delta.clear();
+            if step < 10 {
+                continue;
+            }
+            let mut boxed = None;
+            for s in &out.shapes {
+                let mut shapes = vec![&s.shape];
+                while let Some(s) = shapes.pop() {
+                    match s {
+                        egui::Shape::Vec(v) => shapes.extend(v.iter().rev()),
+                        egui::Shape::Rect(r) if r.rect.height() < 40.0 && r.rect.height() > 15.0 => {
+                            boxed = Some(((r.rect.top() * scale).round() + (r.rect.bottom() * scale).round()) / 2.0);
+                        }
+                        egui::Shape::Text(t) => {
+                            let Some(middle) = boxed else { continue };
+                            // A drop-down list has a second, invisible text.
+                            if t.galley.job.sections.iter().any(|s| s.format.color == Color32::TRANSPARENT) {
+                                continue;
+                            }
+                            for row in &t.galley.rows {
+                                for g in &row.glyphs {
+                                    let y = (t.pos.y * scale).round() + (row.pos.y * scale).round();
+                                    let ink = ((g.pos.y + g.uv_rect.offset.y) * scale).round();
+                                    let c = y + ink + g.uv_rect.size.y * scale / 2.0 - middle;
+                                    let to = if g.chr == 'N' { &mut text } else if g.chr as u32 > 0xE000 { &mut icon } else { continue };
+                                    *to = (to.0.min(c), to.1.max(c));
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+        (text, icon)
+    }
+
+    /// Box and text are rounded to whole pixels on their own, so without care the text moves up and
+    /// down in its box, depending on where the box is.
+    #[test]
+    fn text_is_in_the_middle_of_its_box_everywhere() {
+        use egui_material_icons::icons::ICON_ADD;
+        let theme = crate::theme::builtin_themes()[0].clone();
+        let menu = |ui: &mut Ui, item: IconButton| {
+            menu_list(ui);
+            ui.add(item);
+        };
+        let kinds: [(&str, &dyn Fn(&mut Ui)); 9] = [
+            ("button", &|ui| _ = button(ui, &theme, Kind::Filled, None, "New")),
+            ("button with icon", &|ui| _ = button(ui, &theme, Kind::Filled, Some(ICON_ADD), "New")),
+            ("push button", &|ui| _ = ui.add(push("New"))),
+            ("push button with icon", &|ui| _ = ui.add(IconButton::new(ICON_ADD, "New"))),
+            ("small button", &|ui| _ = ui.add(push("New").small())),
+            ("menu item", &|ui| menu(ui, text_item("New").keys("N"))),
+            ("menu item with icon", &|ui| menu(ui, menu_item(ICON_ADD, "New"))),
+            ("submenu", &|ui| submenu(ui, ICON_ADD, "New", |_| {})),
+            ("drop-down list", &|ui| combo(ui, "c", "New", None, |_| {})),
+        ];
+        // Half a pixel is left when only one of box and letters has an even number of rows.
+        // Other systems may have a font with capitals of another height.
+        let limit = if cfg!(windows) { 0.51 } else { 1.01 };
+        for scale in [1.0, 1.25, 1.5, 1.75, 2.0] {
+            for (name, add) in &kinds {
+                let (text, icon) = off_center(scale, add);
+                assert!(text.0 <= text.1, "{name}: no text found");
+                assert_eq!(name.contains("icon") || *name == "submenu", icon.0 <= icon.1, "{name}");
+                for (what, (low, high)) in [("text", text), ("icon", icon)] {
+                    assert!(low > high || (low >= -limit && high <= limit), "{name} at {scale}: {what} is {low} to {high} pixels too low");
+                }
+            }
         }
     }
 
@@ -770,6 +1020,56 @@ mod tests {
                 assert!((left - right).abs() < 1.0 && left > 4.0, "{}: {left} left, {right} right", icon.codepoint.escape_unicode());
             }
         }
+    }
+
+    /// Click on the texts one after another; `add` draws the window.
+    pub(crate) fn click_on(texts: &[&str], add: &mut dyn FnMut(&mut Ui)) {
+        let ctx = context();
+        let mut time = 0.0;
+        let mut frame = |events: Vec<Event>| {
+            time += 0.2;
+            let input = RawInput { screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(800.0, 600.0))), time: Some(time), events, ..Default::default() };
+            let mut out = ctx.run_ui(input, |ui| add(ui));
+            out.textures_delta.clear();
+            out.shapes
+        };
+        for text in texts {
+            for _ in 0..3 {
+                frame(vec![]);
+            }
+            let pos = frame(vec![])
+                .iter()
+                .rev()
+                .find_map(|s| if let egui::Shape::Text(t) = &s.shape { (t.galley.text() == *text).then(|| t.pos + t.galley.size() / 2.0) } else { None })
+                .unwrap_or_else(|| panic!("{text} is not there"));
+            let press = |pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Default::default() };
+            frame(vec![Event::PointerMoved(pos)]);
+            frame(vec![press(true)]);
+            frame(vec![press(false)]);
+        }
+    }
+
+    #[test]
+    fn lists_and_submenus_open_and_react() {
+        use egui_material_icons::icons::ICON_ADD;
+        let mut value = 1;
+        click_on(&["one", "two"], &mut |ui| {
+            let text = if value == 1 { "one" } else { "changed" };
+            combo(ui, "c", text, Some(120.0), |ui| {
+                choice(ui, &mut value, 1, "first");
+                choice(ui, &mut value, 2, "two");
+            });
+        });
+        assert_eq!(value, 2);
+
+        let mut clicked = false;
+        click_on(&["Menu", "Move to", "Lab"], &mut |ui| {
+            ui.menu_button("Menu", |ui| {
+                menu_list(ui);
+                submenu(ui, ICON_ADD, "Move to", |ui| clicked |= ui.add(text_item("Lab")).clicked());
+            });
+        });
+        assert!(clicked);
     }
 
     /// The buttons in a banner must react wherever the terminal is drawn below.

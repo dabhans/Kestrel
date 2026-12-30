@@ -513,13 +513,13 @@ impl VaultUi {
             ui.add_space(14.0);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if has_pw {
-                    let ok = ui.add_enabled(!p.password.is_empty() && !waiting, egui::Button::new("Unlock"));
+                    let ok = ui.add_enabled(!p.password.is_empty() && !waiting, crate::ui_kit::push("Unlock"));
                     if ok.clicked() {
                         act = Act::Password;
                     }
                 }
                 // While Windows shows its dialog, cancel there.
-                if ui.add_enabled(!waiting, egui::Button::new(if p.at_start { "Quit" } else { "Cancel" })).clicked() || (escape && !waiting && !p.at_start) {
+                if ui.add_enabled(!waiting, crate::ui_kit::push(if p.at_start { "Quit" } else { "Cancel" })).clicked() || (escape && !waiting && !p.at_start) {
                     act = Act::Cancel;
                 }
             });
@@ -1040,7 +1040,7 @@ impl VaultUi {
             if ui.add_enabled(dirty || d.is_new, save).clicked() || (enter_save && (dirty || d.is_new)) {
                 act = Act::Save;
             }
-            if !d.is_new && dirty && ui.button("Revert").clicked() {
+            if !d.is_new && dirty && ui.add(crate::ui_kit::push("Revert")).clicked() {
                 act = Act::Revert;
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -1208,10 +1208,9 @@ impl VaultUi {
                 let old = vault.auto_lock_minutes();
                 let mut minutes = old;
                 ui.add_enabled_ui(!keychain, |ui| {
-                    egui::ComboBox::from_id_salt("vault_auto_lock").width(160.0).selected_text(name(minutes)).show_ui(ui, |ui| {
-                        crate::ui_kit::mark_hovered(ui.style_mut());
+                    crate::ui_kit::combo(ui, "vault_auto_lock", &name(minutes), Some(160.0), |ui| {
                         for m in [5, 15, 30, 60, 0] {
-                            ui.selectable_value(&mut minutes, m, name(m));
+                            crate::ui_kit::choice(ui, &mut minutes, m, name(m));
                         }
                     });
                 });
@@ -1262,7 +1261,7 @@ impl VaultUi {
                 submit |= enter && (r1.lost_focus() || r2.lost_focus());
                 ui.horizontal(|ui| {
                     let label = if has_pw { "Change master password" } else { "Set master password" };
-                    if ui.button(label).clicked() {
+                    if ui.add(crate::ui_kit::push(label)).clicked() {
                         submit = true;
                     }
                 });
@@ -1442,7 +1441,7 @@ impl VaultUi {
             }
             ui.add_space(14.0);
             ui.allocate_ui_with_layout(vec2(ui.available_width(), 26.0), Layout::right_to_left(Align::Center), |ui| {
-                if ui.add_enabled(!self.change_pw.is_empty(), egui::Button::new(label)).clicked() {
+                if ui.add_enabled(!self.change_pw.is_empty(), crate::ui_kit::push(label)).clicked() {
                     submit = true;
                 }
                 if crate::ui_kit::text_button(ui, theme, None, "Cancel").clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
@@ -1659,10 +1658,9 @@ fn secret_field(ui: &mut egui::Ui, theme: &Theme, text: &mut String, show: &mut 
 /// Segmented tab button.
 fn segment(ui: &mut egui::Ui, theme: &Theme, value: &mut View, this: View, icon: MaterialIcon, label: &str) {
     let sel = *value == this;
-    let text = format!("{}  {label}", icon.codepoint);
-    let mut b = egui::Button::new(text);
+    let mut b = IconButton::new(icon, label);
     if sel {
-        b = b.fill(crate::ui_kit::Classic::new(theme).selected).stroke(egui::Stroke::new(1.0, theme.ui.primary.c32()));
+        b = b.selected(crate::ui_kit::Classic::new(theme).selected, egui::Stroke::new(1.0, theme.ui.primary.c32()));
     }
     if ui.add(b).clicked() {
         *value = this;
