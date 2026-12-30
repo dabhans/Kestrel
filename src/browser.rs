@@ -759,7 +759,8 @@ impl FileBrowser {
                 Some(c) if c == self.sort => if self.sort_asc { "  \u{2191}" } else { "  \u{2193}" },
                 _ => "",
             };
-            let (pos, align) = if right { (egui::pos2(r.right() - 6.0, r.center().y), Align2::RIGHT_CENTER) } else { (egui::pos2(r.left() + 6.0, r.center().y), Align2::LEFT_CENTER) };
+            let y = ui_kit::middle(ui.painter(), r);
+            let (pos, align) = if right { (egui::pos2(r.right() - 6.0, y), Align2::RIGHT_CENTER) } else { (egui::pos2(r.left() + 6.0, y), Align2::LEFT_CENTER) };
             ui_kit::paint_text(ui.painter(), pos, align, format!("{label}{arrow}"), FontId::proportional(12.0), u.text.c32());
             if r.left() > hrect.left() {
                 ui.painter().vline(r.left(), r.y_range().shrink(3.0), Stroke::new(1.0, u.outline.c32()));
@@ -798,21 +799,21 @@ impl FileBrowser {
         }
         bg.context_menu(|ui| {
             ui_kit::menu_list(ui);
-            if ui.button(format!("{}  New folder...", ICON_CREATE_NEW_FOLDER.codepoint)).clicked() {
+            if ui.add(ui_kit::menu_item(ICON_CREATE_NEW_FOLDER, "New folder...")).clicked() {
                 acts.push(Act::NewFolder(self.path.clone()));
             }
-            if ui.button(format!("{}  Upload files here...", ICON_UPLOAD_FILE.codepoint)).clicked() {
+            if ui.add(ui_kit::menu_item(ICON_UPLOAD_FILE, "Upload files here...")).clicked() {
                 acts.push(Act::UploadFiles(self.path.clone()));
             }
-            if ui.button(format!("{}  Refresh", ICON_REFRESH.codepoint)).clicked() {
+            if ui.add(ui_kit::menu_item(ICON_REFRESH, "Refresh")).clicked() {
                 acts.push(Act::Refresh);
             }
-            if !self.expanded.is_empty() && ui.button(format!("{}  Collapse all", ICON_UNFOLD_LESS.codepoint)).clicked() {
+            if !self.expanded.is_empty() && ui.add(ui_kit::menu_item(ICON_UNFOLD_LESS, "Collapse all")).clicked() {
                 self.expanded.clear();
             }
             ui.separator();
             let label = if *bc.show_hidden { "Hide hidden files" } else { "Show hidden files" };
-            if ui.button(format!("{}  {label}", ICON_VISIBILITY.codepoint)).clicked() {
+            if ui.add(ui_kit::menu_item(ICON_VISIBILITY, label)).clicked() {
                 *bc.show_hidden = !*bc.show_hidden;
             }
         });
@@ -940,8 +941,8 @@ impl FileBrowser {
                         let resp = ui.interact(rect, self.id.with("parent_row"), Sense::click());
                         ui_kit::row_highlight(p, t, rect, false, resp.hovered());
                         let x = rect.left() + 4.0 + CHEVRON_W;
-                        p.text(egui::pos2(x + 9.0, rect.center().y), Align2::CENTER_CENTER, ICON_DRIVE_FOLDER_UPLOAD.codepoint, FontId::new(15.0, ICON_DRIVE_FOLDER_UPLOAD.font_family()), ui_kit::FOLDER_COLOR);
-                        ui_kit::paint_text(p, egui::pos2(x + 22.0, rect.center().y), Align2::LEFT_CENTER, "..", FontId::proportional(12.0), u.text.c32());
+                        ui_kit::paint_icon(p, egui::pos2(x + 9.0, ui_kit::middle(p, rect)), ICON_DRIVE_FOLDER_UPLOAD, 15.0, ui_kit::FOLDER_COLOR);
+                        ui_kit::paint_text(p, egui::pos2(x + 22.0, ui_kit::middle(p, rect)), Align2::LEFT_CENTER, "..", FontId::proportional(12.0), u.text.c32());
                         if resp.double_clicked() {
                             acts.push(Act::Up);
                         } else if resp.clicked() {
@@ -953,7 +954,7 @@ impl FileBrowser {
                         let (more, last) = &guides[row];
                         let x = rect.left() + 4.0 + *depth as f32 * INDENT + CHEVRON_W;
                         ui_kit::tree_guides(p, rect, rect.left() + 4.0, *depth, more, *last, x - 3.0, guide_color);
-                        ui_kit::paint_text(p, egui::pos2(x, rect.center().y), Align2::LEFT_CENTER, *text, FontId::proportional(12.0), muted);
+                        ui_kit::paint_text(p, egui::pos2(x, ui_kit::middle(p, rect)), Align2::LEFT_CENTER, *text, FontId::proportional(12.0), muted);
                         continue;
                     }
                     Line::Item(i) => *i,
@@ -973,7 +974,7 @@ impl FileBrowser {
                 if is_drop {
                     p.rect_stroke(mark, r0, Stroke::new(1.0, u.primary.c32()), egui::StrokeKind::Inside);
                 }
-                let cy = rect.center().y;
+                let cy = ui_kit::middle(ui.painter(), rect);
                 let x = rect.left() + 4.0 + r.depth as f32 * INDENT;
                 let open = e.is_dir && self.expanded.contains(&r.path);
                 let (more, last) = &guides[row];
@@ -996,7 +997,7 @@ impl FileBrowser {
                     (ICON_DESCRIPTION, muted)
                 };
                 let ix = x + CHEVRON_W;
-                p.text(egui::pos2(ix + 9.0, cy), Align2::CENTER_CENTER, icon.codepoint, FontId::new(15.0, icon.font_family()), color);
+                ui_kit::paint_icon(p, egui::pos2(ix + 9.0, cy), icon, 15.0, color);
                 let name_left = ix + 22.0;
                 let name_right = rect.left() + name_w - 4.0;
                 let name_font = FontId::proportional(12.0);
@@ -1038,45 +1039,45 @@ impl FileBrowser {
                     let one = sel.len() == 1;
                     if one && e.is_dir {
                         let (label, ic) = if open { ("Collapse", ICON_EXPAND_LESS) } else { ("Expand", ICON_EXPAND_MORE) };
-                        if ui.button(format!("{}  {label}", ic.codepoint)).clicked() {
+                        if ui.add(ui_kit::menu_item(ic, label)).clicked() {
                             acts.push(Act::Toggle(r.path.clone()));
                         }
-                        if ui.button(format!("{}  Open as root", ICON_FOLDER_OPEN.codepoint)).clicked() {
+                        if ui.add(ui_kit::menu_item(ICON_FOLDER_OPEN, "Open as root")).clicked() {
                             acts.push(Act::Navigate(r.path.clone()));
                         }
                     }
-                    if one && !e.is_dir && ui.button(format!("{}  Open with default app", ICON_OPEN_IN_NEW.codepoint)).clicked() {
+                    if one && !e.is_dir && ui.add(ui_kit::menu_item(ICON_OPEN_IN_NEW, "Open with default app")).clicked() {
                         acts.push(Act::OpenFile(r.clone()));
                     }
-                    if ui.button(format!("{}  Download", ICON_DOWNLOAD.codepoint)).clicked() {
+                    if ui.add(ui_kit::menu_item(ICON_DOWNLOAD, "Download")).clicked() {
                         acts.push(Act::Download(sel.clone(), false));
                     }
-                    if ui.button(format!("{}  Download to...", ICON_SAVE_AS.codepoint)).clicked() {
+                    if ui.add(ui_kit::menu_item(ICON_SAVE_AS, "Download to...")).clicked() {
                         acts.push(Act::Download(sel.clone(), true));
                     }
                     if e.is_dir && one {
-                        if ui.button(format!("{}  Upload files here...", ICON_UPLOAD_FILE.codepoint)).clicked() {
+                        if ui.add(ui_kit::menu_item(ICON_UPLOAD_FILE, "Upload files here...")).clicked() {
                             acts.push(Act::UploadFiles(r.path.clone()));
                         }
-                        if ui.button(format!("{}  New folder here...", ICON_CREATE_NEW_FOLDER.codepoint)).clicked() {
+                        if ui.add(ui_kit::menu_item(ICON_CREATE_NEW_FOLDER, "New folder here...")).clicked() {
                             acts.push(Act::NewFolder(r.path.clone()));
                         }
                     }
                     ui.separator();
-                    if ui.add_enabled(one, egui::Button::new(format!("{}  Rename", ICON_EDIT.codepoint)).shortcut_text("F2")).clicked() {
+                    if ui.add_enabled(one, ui_kit::menu_item(ICON_EDIT, "Rename").keys("F2")).clicked() {
                         acts.push(Act::Rename(r.clone()));
                     }
-                    if self.supports_chmod && ui.add_enabled(one && !e.is_link, egui::Button::new(format!("{}  Permissions...", ICON_LOCK.codepoint))).clicked() {
+                    if self.supports_chmod && ui.add_enabled(one && !e.is_link, ui_kit::menu_item(ICON_LOCK, "Permissions...")).clicked() {
                         acts.push(Act::Chmod(r.clone()));
                     }
-                    if ui.button(format!("{}  Copy path", ICON_CONTENT_COPY.codepoint)).clicked() {
+                    if ui.add(ui_kit::menu_item(ICON_CONTENT_COPY, "Copy path")).clicked() {
                         acts.push(Act::CopyPaths(sel.iter().map(|x| x.path.clone()).collect()));
                     }
-                    if ui.button(format!("{}  Refresh", ICON_REFRESH.codepoint)).clicked() {
+                    if ui.add(ui_kit::menu_item(ICON_REFRESH, "Refresh")).clicked() {
                         acts.push(Act::Refresh);
                     }
                     ui.separator();
-                    let del = egui::Button::new(RichText::new(format!("{}  Delete", ICON_DELETE.codepoint)).color(u.error.c32())).shortcut_text("Del");
+                    let del = ui_kit::menu_item(ICON_DELETE, "Delete").color(u.error.c32()).keys("Del");
                     if ui.add(del).clicked() {
                         acts.push(Act::Delete(sel.clone()));
                     }
@@ -1202,7 +1203,7 @@ impl FileBrowser {
         ui.horizontal(|ui| {
             ui.label(RichText::new("Transfers").size(12.0).color(u.text_muted.c32()));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui.small_button("Clear").clicked() {
+                if ui.add(ui_kit::push("Clear").small()).clicked() {
                     tr.retain(|x| !x.finished);
                 }
             });
