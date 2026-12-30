@@ -989,7 +989,7 @@ impl App {
         config.style = sub_style.into();
         config.submenu_gap = 0.0;
         egui::MenuBar::new().style(bar_style).config(config).ui(ui, |ui| {
-            ui.menu_button("File", |ui| {
+            ui_kit::menu_title(ui, "File", |ui| {
                 if item(ui, "New session...", "Ctrl+Shift+N", true) {
                     actions.push(Action::NewSession);
                 }
@@ -1021,7 +1021,7 @@ impl App {
                     actions.push(Action::Exit);
                 }
             });
-            ui.menu_button("Edit", |ui| {
+            ui_kit::menu_title(ui, "Edit", |ui| {
                 if item(ui, "Copy", "Ctrl+Shift+C", has_term) {
                     actions.push(Action::Copy);
                 }
@@ -1036,7 +1036,7 @@ impl App {
                     actions.push(Action::ClearScrollback);
                 }
             });
-            ui.menu_button("View", |ui| {
+            ui_kit::menu_title(ui, "View", |ui| {
                 if check(ui, "Session manager", self.settings.show_sidebar) {
                     actions.push(Action::ToggleSidebar);
                 }
@@ -1059,12 +1059,12 @@ impl App {
                     actions.push(Action::PrevTab);
                 }
             });
-            ui.menu_button("Options", |ui| {
+            ui_kit::menu_title(ui, "Options", |ui| {
                 if item(ui, "Settings...", "Ctrl+,", true) {
                     actions.push(Action::Settings);
                 }
             });
-            ui.menu_button("Tools", |ui| {
+            ui_kit::menu_title(ui, "Tools", |ui| {
                 if item(ui, "Credential vault...", "", true) {
                     actions.push(Action::Vault);
                 }
@@ -1072,7 +1072,7 @@ impl App {
                     actions.push(Action::LockVault);
                 }
             });
-            ui.menu_button("Help", |ui| {
+            ui_kit::menu_title(ui, "Help", |ui| {
                 if item(ui, "Keyboard shortcuts", "", true) {
                     actions.push(Action::Keys);
                 }
@@ -1080,7 +1080,7 @@ impl App {
                     actions.push(Action::About);
                 }
             });
-            if self.updater.waiting() && ui.button(RichText::new("Update available").color(self.theme.ui.primary.c32())).clicked() {
+            if self.updater.waiting() && ui.add(ui_kit::Level(egui::Button::new(RichText::new("Update available").color(self.theme.ui.primary.c32())))).clicked() {
                 actions.push(Action::About);
             }
         });
@@ -2703,13 +2703,7 @@ fn keys_grid(ui: &mut egui::Ui, t: &Theme) {
     ];
     egui::Grid::new("keys_grid").num_columns(4).spacing([12.0, 6.0]).show(ui, |ui| {
         for (n, (k, d)) in keys.into_iter().enumerate() {
-            egui::Frame::new()
-                .fill(t.ui.surface_variant.c32())
-                .stroke(Stroke::new(1.0, t.ui.outline.c32()))
-                .corner_radius(ui_kit::RADIUS)
-                .inner_margin(egui::Margin::symmetric(6, 1))
-                .show(ui, |ui| ui.label(RichText::new(k).size(11.5).monospace()));
-            ui.label(RichText::new(d).size(12.5).color(t.ui.text_muted.c32()));
+            ui_kit::shortcut(ui, t, k, d);
             if n % 2 == 1 {
                 ui.end_row();
             }
