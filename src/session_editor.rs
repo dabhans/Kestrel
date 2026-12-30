@@ -132,7 +132,7 @@ impl SessionEditor {
                         lbl(ui, "Host");
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             let h = ui.spacing().interact_size.y;
-                            ui.add_sized(egui::vec2(64.0, h), egui::DragValue::new(&mut c.port).range(1..=65535));
+                            ui.add_sized(egui::vec2(64.0, h), crate::ui_kit::Level(egui::DragValue::new(&mut c.port).range(1..=65535)));
                             ui.label("Port");
                             ui.add(crate::ui_kit::line_edit(&mut c.host).hint_text("hostname or IP").desired_width(ui.available_width()));
                         });
@@ -233,7 +233,7 @@ impl SessionEditor {
                 if c.protocol == Protocol::Ssh {
                     lbl(ui, "Keepalive");
                     ui.horizontal(|ui| {
-                        ui.add(egui::DragValue::new(&mut c.keepalive_secs).range(0..=3600).suffix(" s"));
+                        ui.add(crate::ui_kit::Level(egui::DragValue::new(&mut c.keepalive_secs).range(0..=3600).suffix(" s")));
                         ui.label(RichText::new("0 disables").size(12.0).color(muted));
                     });
                     ui.end_row();

@@ -203,7 +203,7 @@ impl SettingsUi {
         settings_grid(ui, "general", |ui| {
             grid_label(ui, "UI scale");
             let mut v = self.scale_edit.unwrap_or(s.ui_scale);
-            let r = ui.add(egui::Slider::new(&mut v, 0.75..=2.0).step_by(0.05).fixed_decimals(2).suffix("x"));
+            let r = ui.add(crate::ui_kit::Level(egui::Slider::new(&mut v, 0.75..=2.0).step_by(0.05).fixed_decimals(2).suffix("x")));
             if r.changed() {
                 self.scale_edit = Some(v);
             }
@@ -273,11 +273,11 @@ impl SettingsUi {
         let mut c = false;
         settings_grid(ui, "terminal", |ui| {
             grid_label(ui, "Font size");
-            c |= ui.add(egui::Slider::new(&mut s.font_size, 8.0..=32.0).step_by(0.5).suffix(" pt")).changed();
+            c |= ui.add(crate::ui_kit::Level(egui::Slider::new(&mut s.font_size, 8.0..=32.0).step_by(0.5).suffix(" pt"))).changed();
             ui.end_row();
 
             grid_label(ui, "Line height");
-            c |= ui.add(egui::Slider::new(&mut s.line_height, 1.0..=2.0).step_by(0.05).fixed_decimals(2)).changed();
+            c |= ui.add(crate::ui_kit::Level(egui::Slider::new(&mut s.line_height, 1.0..=2.0).step_by(0.05).fixed_decimals(2))).changed();
             ui.end_row();
 
             grid_label(ui, "Font file");
@@ -327,7 +327,7 @@ impl SettingsUi {
 
             grid_label(ui, "Scrollback");
             c |= ui
-                .add(egui::DragValue::new(&mut s.scrollback_lines).range(0..=200_000).speed(100).suffix(" lines"))
+                .add(crate::ui_kit::Level(egui::DragValue::new(&mut s.scrollback_lines).range(0..=200_000).speed(100).suffix(" lines")))
                 .changed();
             ui.end_row();
 
@@ -350,7 +350,7 @@ impl SettingsUi {
             ui.end_row();
 
             grid_label(ui, "Padding");
-            c |= ui.add(egui::Slider::new(&mut s.terminal_padding, 0.0..=32.0).step_by(1.0).suffix(" px")).changed();
+            c |= ui.add(crate::ui_kit::Level(egui::Slider::new(&mut s.terminal_padding, 0.0..=32.0).step_by(1.0).suffix(" px"))).changed();
             ui.end_row();
 
             grid_label(ui, "Clipboard");
@@ -722,7 +722,7 @@ fn page_monitor(ui: &mut egui::Ui, s: &mut Settings, ch: &mut SettingsChanged) {
     let mut c = false;
     settings_grid(ui, "monitor", |ui| {
         grid_label(ui, "Update interval");
-        c |= ui.add(egui::Slider::new(&mut s.monitor_interval_secs, 1..=60).suffix(" s")).changed();
+        c |= ui.add(crate::ui_kit::Level(egui::Slider::new(&mut s.monitor_interval_secs, 1..=60).suffix(" s"))).changed();
         ui.end_row();
     });
     hint(ui, "Applies to new connections; reconnect a tab to use the new interval.");

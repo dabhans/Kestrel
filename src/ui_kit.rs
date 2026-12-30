@@ -96,14 +96,99 @@ pub fn middle(p: &egui::Painter, rect: Rect) -> f32 {
 /// the box has more room below the baseline than above the cap height.
 /// For text in a box, `center_y` is its [`middle`].
 pub fn text_top(galley: &egui::Galley, center_y: f32, size: f32) -> f32 {
-    let baseline = galley
-        .rows
-        .first()
-        .and_then(|r| r.row.glyphs.first().map(|g| r.pos.y + g.pos.y))
-        .unwrap_or(galley.size().y * 0.78);
-    let cap_height = size * 0.70;
+    let baseline = baseline(galley).unwrap_or(galley.size().y * 0.78);
     let px = galley.pixels_per_point;
-    ((center_y + cap_height / 2.0) * px).round() / px - (baseline * px).round() / px
+    // The rows of pixels a capital takes. If they cannot be in the middle exactly, rather a bit
+    // higher: the top row is often only partly covered.
+    let mono = galley.job.sections.first().is_some_and(|s| s.format.font_id.family == FontFamily::Monospace);
+    let rows = (size * if mono { 0.73 } else { 0.70 } * px - 0.1).ceil();
+    (center_y * px + rows / 2.0 - 0.51).ceil() / px - (baseline * px).round() / px
+}
+
+/// The baseline of the first line of `g`, from its top. An empty text has none.
+fn baseline(g: &egui::Galley) -> Option<f32> {
+    let row = g.rows.first()?;
+    Some(row.pos.y + row.row.glyphs.first()?.pos.y)
+}
+
+/// Center the text of a widget of the library, which draws box and text itself: `add` adds it and
+/// returns its place. Its text, and the cursor in it, are moved after they were painted, to where
+/// [`text_top`] puts text in the box around it. Only for widgets with one line of text.
+fn level<R>(ui: &mut Ui, around: Option<Rect>, add: impl FnOnce(&mut Ui) -> (Rect, R)) -> R {
+    use egui::Shape;
+    let (ctx, layer) = (ui.ctx().clone(), ui.layer_id());
+    let start = ctx.graphics_mut(|g| g.entry(layer).next_idx().0);
+    let (place, result) = add(ui);
+    let mut boxes = vec![];
+    let mut texts = vec![];
+    ctx.graphics_mut(|g| {
+        for (i, s) in g.entry(layer).all_entries().enumerate().skip(start) {
+            match &s.shape {
+                Shape::Rect(r) => boxes.push(r.rect),
+                Shape::Text(t) if t.galley.rows.len() == 1 => {
+                    let at = t.galley.rect.translate(t.pos.to_vec2());
+                    let inside = boxes.iter().rev().find(|b| b.y_range().contains(at.center().y) && b.x_range().intersects(at.x_range()));
+                    texts.push((i, t.clone(), around.or(inside.copied()).unwrap_or(place)));
+                }
+                _ => {}
+            }
+        }
+    });
+    let p = ui.painter();
+    let px = p.pixels_per_point();
+    for (i, t, inside) in texts {
+        let Some(font) = t.galley.job.sections.first().map(|s| s.format.font_id.clone()) else { continue };
+        let size = font.size;
+        let sample = p.layout_no_wrap("N".into(), font, Color32::PLACEHOLDER);
+        let Some(sample_line) = baseline(&sample) else { continue };
+        let top = text_top(&sample, middle(p, inside), size) + sample_line - baseline(&t.galley).unwrap_or(sample_line);
+        let moved = top - (t.pos.y * px).round() / px;
+        ctx.graphics_mut(|g| {
+            let list = g.entry(layer);
+            list.mutate_shape(egui::layers::ShapeIdx(i), |s| if let Shape::Text(t) = &mut s.shape { t.pos.y = top });
+            for j in i + 1..list.next_idx().0 {
+                list.mutate_shape(egui::layers::ShapeIdx(j), |s| {
+                    if let Shape::LineSegment { points, .. } = &mut s.shape && points.iter().all(|p| inside.expand(2.0).contains(*p)) {
+                        points.iter_mut().for_each(|p| p.y += moved);
+                    }
+                });
+            }
+        });
+    }
+    result
+}
+
+/// A widget of the library with one line of text, like a number field, with its text centered.
+pub struct Level<W>(pub W);
+
+impl<W: egui::Widget> egui::Widget for Level<W> {
+    fn ui(self, ui: &mut Ui) -> Response {
+        level(ui, None, |ui| {
+            let r = ui.add(self.0);
+            (r.rect, r)
+        })
+    }
+}
+
+/// A title in the menu bar that opens a menu.
+pub fn menu_title(ui: &mut Ui, text: &str, add: impl FnOnce(&mut Ui)) {
+    level(ui, None, |ui| (ui.menu_button(text, add).response.rect, ()));
+}
+
+/// A keyboard shortcut in a box, and next to it what it does.
+pub fn shortcut(ui: &mut Ui, t: &Theme, keys: &str, what: &str) {
+    let mut cell = |text: &str, font: FontId, color, pad: f32| {
+        let w = ui.painter().layout_no_wrap(text.to_string(), font.clone(), color).size().x;
+        let (rect, r) = ui.allocate_exact_size(Vec2::new((w + 2.0 * pad).ceil(), 23.0), Sense::hover());
+        r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, text));
+        let p = ui.painter();
+        if pad > 0.0 {
+            p.rect(rect, CornerRadius::same(RADIUS), t.ui.surface_variant.c32(), Stroke::new(1.0, t.ui.outline.c32()), egui::StrokeKind::Inside);
+        }
+        paint_text(p, egui::pos2(rect.left() + pad, middle(p, rect)), Align2::LEFT_CENTER, text, font, color);
+    };
+    cell(keys, FontId::monospace(11.5), t.ui.text.c32(), 7.0);
+    cell(what, FontId::proportional(12.5), t.ui.text_muted.c32(), 0.0);
 }
 
 /// Paint an icon around `center`. Centering its line of text puts it too low.
@@ -358,21 +443,17 @@ pub fn choice<T: PartialEq>(ui: &mut Ui, value: &mut T, this: T, text: impl Into
 
 /// A drop-down list that shows `text` while it is closed.
 pub fn combo(ui: &mut Ui, id: &str, text: &str, width: Option<f32>, add: impl FnOnce(&mut Ui)) {
-    // Its own text is only there for the size and for screen readers; it is not centered well.
-    let mut c = egui::ComboBox::from_id_salt(id).selected_text(RichText::new(text).color(Color32::TRANSPARENT));
+    let mut c = egui::ComboBox::from_id_salt(id).selected_text(text);
     if let Some(w) = width {
         c = c.width(w);
     }
-    let r = c
-        .show_ui(ui, |ui| {
+    level(ui, None, |ui| {
+        let r = c.show_ui(ui, |ui| {
             mark_hovered(ui.style_mut());
             add(ui);
-        })
-        .response;
-    let pad = ui.spacing().button_padding.x;
-    let p = ui.painter().with_clip_rect(ui.clip_rect().intersect(r.rect.with_max_x(r.rect.right() - pad - ui.spacing().icon_width)));
-    let color = ui.style().interact(&r).text_color();
-    paint_text(&p, egui::pos2(r.rect.left() + pad, middle(&p, r.rect)), Align2::LEFT_CENTER, text, egui::TextStyle::Button.resolve(ui.style()), color);
+        });
+        (r.response.rect, ())
+    });
 }
 
 impl IconButton {
@@ -556,16 +637,75 @@ pub fn icon_highlight(p: &egui::Painter, t: &Theme, rect: Rect, resp: &Response)
 
 /// Single-line text field with its text vertically centred in the box
 /// (egui puts it at the top by default, which looks too high).
-pub fn line_edit(text: &mut dyn egui::TextBuffer) -> egui::TextEdit<'_> {
-    egui::TextEdit::singleline(text).align(Align2::LEFT_CENTER).margin(egui::Margin::symmetric(6, 2))
+pub fn line_edit(text: &mut dyn egui::TextBuffer) -> LineEdit<'_> {
+    LineEdit(egui::TextEdit::singleline(text).align(Align2::LEFT_CENTER).margin(egui::Margin::symmetric(6, 2)))
+}
+
+/// A text field with one line, for use with `ui.add`; see [`line_edit`].
+pub struct LineEdit<'a>(egui::TextEdit<'a>);
+
+impl LineEdit<'_> {
+    pub fn hint_text(self, hint: impl egui::IntoAtoms<'static>) -> Self {
+        Self(self.0.hint_text(hint))
+    }
+
+    pub fn desired_width(self, width: f32) -> Self {
+        Self(self.0.desired_width(width))
+    }
+
+    pub fn password(self, hide: bool) -> Self {
+        Self(self.0.password(hide))
+    }
+
+    pub fn font(self, font: impl Into<egui::FontSelection>) -> Self {
+        Self(self.0.font(font))
+    }
+
+    pub fn char_limit(self, limit: usize) -> Self {
+        Self(self.0.char_limit(limit))
+    }
+
+    pub fn id(self, id: egui::Id) -> Self {
+        Self(self.0.id(id))
+    }
+
+    pub fn id_salt(self, salt: impl std::hash::Hash + std::fmt::Debug) -> Self {
+        Self(self.0.id_salt(salt))
+    }
+}
+
+impl egui::Widget for LineEdit<'_> {
+    fn ui(self, ui: &mut Ui) -> Response {
+        self.show(ui).response.response
+    }
+}
+
+/// A text field of one or more lines.
+pub trait Edit {
+    fn show(self, ui: &mut Ui) -> egui::text_edit::TextEditOutput;
+}
+
+impl Edit for LineEdit<'_> {
+    fn show(self, ui: &mut Ui) -> egui::text_edit::TextEditOutput {
+        level(ui, None, |ui| {
+            let out = self.0.show(ui);
+            (out.response.response.rect, out)
+        })
+    }
+}
+
+impl Edit for egui::TextEdit<'_> {
+    fn show(self, ui: &mut Ui) -> egui::text_edit::TextEditOutput {
+        egui::TextEdit::show(self, ui)
+    }
 }
 
 /// A text field for secrets, for use with `ui.add`. Fields normally remember what
 /// was typed for Ctrl+Z, even after the text was cleared, so a password could be
 /// brought back later. This one forgets right away.
-pub struct Secret<'a>(pub egui::TextEdit<'a>);
+pub struct Secret<E>(pub E);
 
-impl egui::Widget for Secret<'_> {
+impl<E: Edit> egui::Widget for Secret<E> {
     fn ui(self, ui: &mut Ui) -> Response {
         let mut out = self.0.show(ui);
         let response = out.response.response;
@@ -586,24 +726,17 @@ pub fn search_field(ui: &mut Ui, t: &Theme, text: &mut String, hint: &str, icon:
     p.rect_filled(rect, CornerRadius::same(RADIUS), Classic::new(t).field);
     let border = if focused { t.ui.primary.c32() } else { Classic::new(t).field_border };
     p.rect_stroke(rect, CornerRadius::same(RADIUS), Stroke::new(1.0, border), egui::StrokeKind::Inside);
-    p.text(
-        egui::pos2(rect.right() - 11.0, rect.center().y),
-        Align2::CENTER_CENTER,
-        icon.codepoint,
-        FontId::new(14.0, icon.font_family()),
-        t.ui.text_muted.c32(),
-    );
+    paint_icon(p, egui::pos2(rect.right() - 11.0, middle(p, rect)), icon, 14.0, t.ui.text_muted.c32());
     let inner = Rect::from_min_max(egui::pos2(rect.left() + 5.0, rect.top()), egui::pos2(rect.right() - 22.0, rect.bottom()));
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(egui::Layout::left_to_right(egui::Align::Center)));
-    child.add(
-        egui::TextEdit::singleline(text)
-            .id(id)
-            .frame(egui::Frame::NONE)
-            .hint_text(egui::RichText::new(hint).color(t.ui.text_muted.c32()))
-            .desired_width(inner.width())
-            .align(egui::Align2::LEFT_CENTER)
-            .margin(egui::Margin::ZERO),
-    )
+    let edit = egui::TextEdit::singleline(text)
+        .id(id)
+        .frame(egui::Frame::NONE)
+        .hint_text(egui::RichText::new(hint).color(t.ui.text_muted.c32()))
+        .desired_width(inner.width())
+        .align(egui::Align2::LEFT_CENTER)
+        .margin(egui::Margin::ZERO);
+    level(&mut child, Some(rect), |ui| (rect, ui.add(edit)))
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -931,14 +1064,13 @@ pub(crate) mod tests {
                     match s {
                         egui::Shape::Vec(v) => shapes.extend(v.iter().rev()),
                         egui::Shape::Rect(r) if r.rect.height() < 40.0 && r.rect.height() > 10.0 => {
-                            boxed = Some(((r.rect.top() * scale).round() + (r.rect.bottom() * scale).round()) / 2.0);
+                            // Not an invisible frame inside of the box.
+                            if boxed.is_none() || r.fill != Color32::TRANSPARENT {
+                                boxed = Some(((r.rect.top() * scale).round() + (r.rect.bottom() * scale).round()) / 2.0);
+                            }
                         }
                         egui::Shape::Text(t) => {
                             let Some(middle) = boxed else { continue };
-                            // A drop-down list has a second, invisible text.
-                            if t.galley.job.sections.iter().any(|s| s.format.color == Color32::TRANSPARENT) {
-                                continue;
-                            }
                             for row in &t.galley.rows {
                                 for g in &row.glyphs {
                                     let y = (t.pos.y * scale).round() + (row.pos.y * scale).round();
@@ -967,7 +1099,21 @@ pub(crate) mod tests {
             menu_list(ui);
             ui.add(item);
         };
-        let kinds: [(&str, &dyn Fn(&mut Ui)); 9] = [
+        let number = || egui::DragValue::from_get_set(|_| 1.0).suffix("N");
+        let slider = || egui::Slider::from_get_set(0.0..=2.0, |_| 1.0).suffix("N");
+        let field = |ui: &mut Ui, text: &str, hint: &str| {
+            ui.add(line_edit(&mut text.to_string()).hint_text(hint.to_string()));
+        };
+        let kinds: [(&str, &dyn Fn(&mut Ui)); 18] = [
+            ("keyboard shortcut", &|ui| _ = ui.horizontal(|ui| shortcut(ui, &theme, "Ctrl+N", "New"))),
+            ("field", &|ui| field(ui, "New", "")),
+            ("path field", &|ui| _ = ui.add(line_edit(&mut "New".to_string()).font(egui::TextStyle::Monospace))),
+            ("empty field", &|ui| field(ui, "", "New")),
+            ("search field", &|ui| _ = search_field(ui, &theme, &mut "New".to_string(), "", ICON_ADD, 100.0)),
+            ("empty search field", &|ui| _ = search_field(ui, &theme, &mut String::new(), "New", ICON_ADD, 100.0)),
+            ("number", &|ui| _ = ui.add(Level(number()))),
+            ("slider", &|ui| _ = ui.add(Level(slider()))),
+            ("menu title", &|ui| menu_title(ui, "New", |_| {})),
             ("button", &|ui| _ = button(ui, &theme, Kind::Filled, None, "New")),
             ("button with icon", &|ui| _ = button(ui, &theme, Kind::Filled, Some(ICON_ADD), "New")),
             ("push button", &|ui| _ = ui.add(push("New"))),
@@ -981,16 +1127,22 @@ pub(crate) mod tests {
         // Half a pixel is left when only one of box and letters has an even number of rows.
         // Other systems may have a font with capitals of another height.
         let limit = if cfg!(windows) { 0.51 } else { 1.01 };
+        let mut wrong = vec![];
         for scale in [1.0, 1.25, 1.5, 1.75, 2.0] {
             for (name, add) in &kinds {
                 let (text, icon) = off_center(scale, add);
+                // An almost empty row of pixels belongs to the letters of its font.
+                let limit = if *name == "path field" { 1.01 } else { limit };
                 assert!(text.0 <= text.1, "{name}: no text found");
-                assert_eq!(name.contains("icon") || *name == "submenu", icon.0 <= icon.1, "{name}");
+                assert_eq!(name.contains("icon") || name.contains("search") || *name == "submenu", icon.0 <= icon.1, "{name}");
                 for (what, (low, high)) in [("text", text), ("icon", icon)] {
-                    assert!(low > high || (low >= -limit && high <= limit), "{name} at {scale}: {what} is {low} to {high} pixels too low");
+                    if low <= high && (low < -limit || high > limit) {
+                        wrong.push(format!("{name} at {scale}: {what} is {low} to {high} pixels too low"));
+                    }
                 }
             }
         }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
 
     /// The same space left and right of what can be seen, also with a narrow icon like the plus sign.
@@ -1020,6 +1172,48 @@ pub(crate) mod tests {
                 assert!((left - right).abs() < 1.0 && left > 4.0, "{}: {left} left, {right} right", icon.codepoint.escape_unicode());
             }
         }
+    }
+
+    /// Type into the widget that `add` adds. Its cursor has to be where its text is.
+    fn type_into(text: &str, add: &mut dyn FnMut(&mut Ui) -> Response) {
+        let ctx = context();
+        let mut time = 0.0;
+        for step in 0..text.len() + 6 {
+            time += 0.02;
+            let events = match step.checked_sub(4).and_then(|i| text.get(i..i + 1)) {
+                Some(c) => vec![Event::Text(c.into())],
+                None => vec![],
+            };
+            let input = RawInput { time: Some(time), events, ..Default::default() };
+            let mut out = ctx.run_ui(input, |ui| {
+                ui.add_space(0.4);
+                let r = add(ui);
+                if step == 1 {
+                    r.request_focus();
+                }
+            });
+            out.textures_delta.clear();
+            if step < 5 {
+                continue;
+            }
+            let find = |f: &dyn Fn(&egui::Shape) -> Option<egui::Rangef>| out.shapes.iter().find_map(|s| f(&s.shape));
+            let line = find(&|s| if let egui::Shape::Text(t) = s { Some(t.galley.rect.translate(t.pos.to_vec2()).y_range()) } else { None }).expect("text");
+            let cursor = find(&|s| if let egui::Shape::LineSegment { points, .. } = s { Some(egui::Rangef::new(points[0].y, points[1].y)) } else { None }).expect("a cursor");
+            assert!((line.center() - cursor.center()).abs() <= 0.51, "text at {line:?}, cursor at {cursor:?}");
+        }
+    }
+
+    #[test]
+    fn typing_works_in_centered_fields() {
+        let (mut name, mut secret, mut port) = (String::new(), String::new(), 22);
+        type_into("New", &mut |ui| ui.add(line_edit(&mut name)));
+        type_into("abc", &mut |ui| ui.add(Secret(line_edit(&mut secret).password(true))));
+        type_into("8", &mut |ui| ui.add(Level(egui::DragValue::new(&mut port).range(1..=65535))));
+        // The same as without centering.
+        let mut plain = 22;
+        type_into("8", &mut |ui| ui.add(egui::DragValue::new(&mut plain).range(1..=65535)));
+        assert_ne!(port, 22);
+        assert_eq!((name.as_str(), secret.as_str(), port), ("New", "abc", plain));
     }
 
     /// Click on the texts one after another; `add` draws the window.
