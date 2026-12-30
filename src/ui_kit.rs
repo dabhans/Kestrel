@@ -198,6 +198,19 @@ pub fn run_nonce() -> u64 {
     *NONCE.get_or_init(|| std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(0))
 }
 
+/// Paint an icon and a text in the middle of a button. An icon rarely fills its square, a plus sign
+/// only about half of it, so what can be seen is centered and not the squares.
+fn paint_icon_and_text(p: &egui::Painter, rect: Rect, icon: MaterialIcon, icon_size: f32, text: std::sync::Arc<egui::Galley>, text_size: f32, color: Color32) {
+    const GAP: f32 = 7.0;
+    let icon = p.layout_no_wrap(icon.codepoint.to_string(), FontId::new(icon_size, icon.font_family()), color);
+    let seen = |g: &egui::Galley| if g.mesh_bounds.is_positive() { g.mesh_bounds.x_range() } else { g.rect.x_range() };
+    let (i, t) = (seen(&icon), seen(&text));
+    let left = rect.center().x - (i.span() + GAP + t.span()) / 2.0;
+    let top = text_top(&text, rect.center().y, text_size);
+    p.galley(egui::pos2(left - i.min, rect.center().y - icon.size().y / 2.0), icon, color);
+    p.galley(egui::pos2(left + i.span() + GAP - t.min, top), text, color);
+}
+
 /// Classic push button: 23 px high, as wide as its text needs, square, 1 px
 /// border. All kinds look the same, except that `Danger` has red text.
 pub fn button(ui: &mut Ui, t: &Theme, kind: Kind, icon: Option<MaterialIcon>, text: &str) -> Response {
@@ -217,13 +230,12 @@ pub fn button(ui: &mut Ui, t: &Theme, kind: Kind, icon: Option<MaterialIcon>, te
         // Keyboard focus shows as a brighter border.
         let border = if resp.has_focus() { u.text_muted.c32() } else { c.button_border };
         p.rect_stroke(rect, 0.0, Stroke::new(1.0, border), egui::StrokeKind::Inside);
-        let content_w = galley.size().x + icon_w;
-        let mut x = rect.center().x - content_w / 2.0;
         if let Some(i) = icon {
-            p.text(egui::pos2(x + 7.0, rect.center().y), Align2::CENTER_CENTER, i.codepoint, FontId::new(14.0, i.font_family()), fg);
-            x += icon_w;
+            paint_icon_and_text(p, rect, i, 14.0, galley, 12.0, fg);
+        } else {
+            let x = rect.center().x - galley.size().x / 2.0;
+            p.galley(egui::pos2(x, text_top(&galley, rect.center().y, 12.0)), galley, fg);
         }
-        p.galley(egui::pos2(x, text_top(&galley, rect.center().y, 12.0)), galley, fg);
     }
     resp
 }
@@ -294,10 +306,7 @@ impl egui::Widget for IconButton {
             let fg = self.color.unwrap_or(v.text_color());
             let p = ui.painter();
             p.rect(rect, v.corner_radius, v.weak_bg_fill, v.bg_stroke, egui::StrokeKind::Inside);
-            let (x, y) = (rect.left() + pad.x, rect.center().y);
-            p.text(egui::pos2(x + icon_size / 2.0, y), Align2::CENTER_CENTER, self.icon.codepoint, FontId::new(icon_size, self.icon.font_family()), fg);
-            let top = text_top(&galley, y, size);
-            p.galley(egui::pos2(x + icon_w, top), galley, fg);
+            paint_icon_and_text(p, rect, self.icon, icon_size, galley, size, fg);
         }
         resp
     }
@@ -731,6 +740,35 @@ mod tests {
             let gray = |c: Color32| (c.r() as i32 + c.g() as i32 + c.b() as i32) / 3;
             let (menu, item) = (gray(s.visuals.window_fill), gray(s.visuals.widgets.hovered.weak_bg_fill));
             assert!((menu - item).abs() >= 18, "{}: {menu} and {item}", theme.name);
+        }
+    }
+
+    /// The same space left and right of what can be seen, also with a narrow icon like the plus sign.
+    #[test]
+    fn icon_and_text_are_in_the_middle_of_a_button() {
+        use egui_material_icons::icons::*;
+        let theme = crate::theme::builtin_themes()[0].clone();
+        for icon in [ICON_ADD, ICON_ADD_BOX, ICON_COMPUTER, ICON_KEY, ICON_DELETE] {
+            for classic in [true, false] {
+                let ctx = egui::Context::default();
+                egui_material_icons::initialize(&ctx);
+                let mut rect = Rect::NOTHING;
+                let mut shapes = vec![];
+                for _ in 0..2 {
+                    let mut out = ctx.run_ui(RawInput::default(), |ui| {
+                        rect = if classic { button(ui, &theme, Kind::Tonal, Some(icon), "New session") } else { ui.add(IconButton::new(icon, "New session")) }.rect;
+                    });
+                    out.textures_delta.clear();
+                    shapes = out.shapes;
+                }
+                let seen: Vec<Rect> = shapes
+                    .iter()
+                    .filter_map(|s| if let egui::Shape::Text(t) = &s.shape { Some(t.galley.mesh_bounds.translate(t.pos.to_vec2())) } else { None })
+                    .collect();
+                assert_eq!(seen.len(), 2);
+                let (left, right) = (seen[0].left() - rect.left(), rect.right() - seen[1].right());
+                assert!((left - right).abs() < 1.0 && left > 4.0, "{}: {left} left, {right} right", icon.codepoint.escape_unicode());
+            }
         }
     }
 
